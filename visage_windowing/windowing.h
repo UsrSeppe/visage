@@ -139,6 +139,13 @@ namespace visage {
     void setDpiScale(float scale) { dpi_scale_ = scale; }
     float dpiScale() const { return dpi_scale_; }
 
+    /** Drawable pixels per host point (the display's backing scale). On
+     *  platforms where native sizes are already physical pixels this is 1;
+     *  on macOS it is the screen's backingScaleFactor while dpiScale() also
+     *  carries the embedder's UI zoom. */
+    void setLayerScale(float scale) { layer_scale_ = scale; }
+    float layerScale() const { return layer_scale_; }
+
     IPoint convertToNative(const Point& logical_point) const {
       return { static_cast<int>(std::round(logical_point.x * dpi_scale_)),
                static_cast<int>(std::round(logical_point.y * dpi_scale_)) };
@@ -206,6 +213,7 @@ namespace visage {
 
     std::function<void(double)> draw_callback_ = nullptr;
     float dpi_scale_ = 1.0f;
+    float layer_scale_ = 1.0f;
     bool visible_ = true;
     bool mouse_relative_mode_ = false;
     bool external_draw_driver_ = false;

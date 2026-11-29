@@ -885,6 +885,7 @@ namespace visage {
   WindowMac::WindowMac(int x, int y, int width, int height, float scale, Decoration decoration) :
       Window(width, height), decoration_(decoration) {
     setDpiScale(scale);
+    setLayerScale(scale);
     last_content_rect_ = NSMakeRect(x / scale, y / scale, width / scale, height / scale);
     NSRect rect = last_content_rect_;
 
@@ -902,6 +903,7 @@ namespace visage {
   WindowMac::WindowMac(int width, int height, float scale, void* parent_handle) :
       Window(width, height) {
     setDpiScale(scale);
+    setLayerScale(scale);
     parent_view_ = (__bridge NSView*)parent_handle;
     CGRect view_frame = CGRectMake(0.0f, 0.0f, width / scale, height / scale);
 
@@ -946,6 +948,7 @@ namespace visage {
 
     window_handle_ = window;
     setDpiScale([window_handle_ backingScaleFactor]);
+    setLayerScale([window_handle_ backingScaleFactor]);
     int client_width = std::round(last_content_rect_.size.width * dpiScale());
     int client_height = std::round(last_content_rect_.size.height * dpiScale());
     handleResized(client_width, client_height);
@@ -976,7 +979,11 @@ namespace visage {
 
   void WindowMac::resetBackingScale() {
     if (window_handle_)
-      setDpiScale([window_handle_ backingScaleFactor]);
+      setLayerScale([window_handle_ backingScaleFactor]);
+    // A hosted plug-in view's dpiScale is owned by the embedder
+    // (uiScale x backing); only a standalone window takes its dpi from the screen.
+    if (window_handle_ && parent_view_ == nullptr)
+      setDpiScale(layerScale());
   }
 
   void WindowMac::windowContentsResized(int width, int height) {
