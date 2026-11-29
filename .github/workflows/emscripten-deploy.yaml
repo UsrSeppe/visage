@@ -21,8 +21,8 @@ jobs:
       - name: Build and Package
         run: |
           git clone https://github.com/emscripten-core/emsdk.git
-          ./emsdk/emsdk install latest
-          ./emsdk/emsdk activate latest
+          ./emsdk/emsdk install 6.0.13
+          ./emsdk/emsdk activate 6.0.13
           source emsdk/emsdk_env.sh
           mkdir cmake_build
           cd cmake_build
@@ -48,5 +48,8 @@ jobs:
           export AWS_ACCESS_KEY_ID=${{ secrets.R2_KEY_ID }}
           export AWS_SECRET_ACCESS_KEY=${{ secrets.R2_SECRET }}
           export AWS_DEFAULT_REGION=auto
-          aws --endpoint-url ${{ secrets.R2_ENDPOINT }} s3 cp cmake_package/ s3://visage/examples/ --recursive
-          curl https://api.cloudflare.com/client/v4/zones/${{ secrets.VISAGE_ZONE_ID }}/purge_cache -H 'Content-Type: application/json' -H "X-Auth-Email: ${{ secrets.CLOUDFLARE_USER }}" -H "X-Auth-Key: ${{ secrets.CLOUDFLARE_API_KEY }}" --data '{"purge_everything":true}'
+          aws --endpoint-url ${{ secrets.R2_ENDPOINT }} s3 cp cmake_package/ s3://visage/examples/ --recursive --cache-control no-cache
+
+      - name: Purge Cloudflare cache
+        run: |
+          curl --fail-with-body -sS -X POST https://api.cloudflare.com/client/v4/zones/${{ secrets.VISAGE_ZONE_ID }}/purge_cache -H 'Content-Type: application/json' -H "Authorization: Bearer ${{ secrets.CLOUDFLARE_VISAGE_PURGE_TOKEN }}" --data '{"purge_everything":true}'

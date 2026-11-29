@@ -19,12 +19,14 @@
  * DEALINGS IN THE SOFTWARE.
  */
 
+#include "visage_graphics/canvas.h"
 #include "visage_graphics/color.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <random>
 #include <sstream>
+#include <type_traits>
 
 using namespace visage;
 using namespace Catch;
@@ -83,6 +85,54 @@ TEST_CASE("Color fromHexString correctly initializes", "[graphics]") {
   REQUIRE(Color(0xff123456) == Color::fromHexString("123456"));
   REQUIRE(Color(0xff123456) == Color::fromHexString("#123456"));
   REQUIRE(Color(0) == Color::fromHexString(""));
+
+  REQUIRE(Color() == Color::fromHexString("#12zz56"));
+  REQUIRE(Color() == Color::fromHexString("ggg"));
+  REQUIRE(Color() == Color::fromHexString("#12345 "));
+  REQUIRE(Color() == Color::fromHexString("-12345"));
+  REQUIRE(Color(0xffaabbcc) == Color::fromHexString("#AbC"));
+}
+
+TEST_CASE("Assigning a hex value resets the HDR value", "[graphics]") {
+  Color color(0xff102030, 4.0f);
+  color = 0xffffffff;
+  REQUIRE(color == Color(0xffffffff));
+  REQUIRE(color.hdr() == 1.0f);
+}
+
+namespace {
+  enum {
+    kTestEnumColor = 0xffff0000u
+  };
+
+  template<typename T, typename = void>
+  struct CanvasTakesColor : std::false_type { };
+
+  template<typename T>
+  struct CanvasTakesColor<T, std::void_t<decltype(std::declval<Canvas&>().setColor(std::declval<T>()))>>
+      : std::true_type { };
+}
+
+TEST_CASE("Only integers and enums convert to colors", "[graphics]") {
+  REQUIRE(std::is_convertible_v<unsigned int, Color>);
+  REQUIRE(std::is_convertible_v<int, Color>);
+  REQUIRE(std::is_convertible_v<decltype(kTestEnumColor), Color>);
+  REQUIRE(std::is_assignable_v<Color&, unsigned int>);
+  REQUIRE_FALSE(std::is_convertible_v<float, Color>);
+  REQUIRE_FALSE(std::is_convertible_v<double, Color>);
+  REQUIRE_FALSE(std::is_assignable_v<Color&, float>);
+
+  REQUIRE(CanvasTakesColor<unsigned int>::value);
+  REQUIRE(CanvasTakesColor<int>::value);
+  REQUIRE(CanvasTakesColor<decltype(kTestEnumColor)>::value);
+  REQUIRE(CanvasTakesColor<Color>::value);
+  REQUIRE_FALSE(CanvasTakesColor<float>::value);
+  REQUIRE_FALSE(CanvasTakesColor<double>::value);
+
+  Color color = 0xff102030;
+  REQUIRE(color == Color(0xff102030u));
+  color = 0x80405060;
+  REQUIRE(color.toARGB() == 0x80405060);
 }
 
 TEST_CASE("Color toARGBHexString converts correctly", "[graphics]") {
@@ -133,6 +183,37 @@ TEST_CASE("Color to 16-bit formats", "[graphics]") {
   REQUIRE(((color.toARGB16() >> 32) & 0xffff) == 0x1111);
   REQUIRE(((color.toARGB16() >> 16) & 0xffff) == 0x5555);
   REQUIRE((color.toARGB16() & 0xffff) == 0xAAAA);
+}
+
+TEST_CASE("Color converts dim channels to subnormal half floats", "[graphics]") {
+  auto red_half = [](float stored) {
+    return Color(1.0f, stored * Color::kGradientNormalization, 0.0f, 0.0f).toABGR16F() & 0xffff;
+  };
+  REQUIRE(red_half(0.002f / 64.0f) == 524);
+  REQUIRE(red_half(0.0005f / 64.0f) == 131);
+  REQUIRE(red_half(1.0f / (1 << 24)) == 1);
+  REQUIRE((Color(1.0f / (1 << 24), 0.0f, 0.0f, 0.0f).toABGR16F() >> 48) == 1);
+}
+
+TEST_CASE("Color rounds to the nearest half float", "[graphics]") {
+  auto alpha_half = [](float alpha) { return Color(alpha, 0.0f, 0.0f, 0.0f).toABGR16F() >> 48; };
+  REQUIRE(alpha_half(1.0f + 1.4f / 1024.0f) == 0x3c01);
+  REQUIRE(alpha_half(1.0f + 1.6f / 1024.0f) == 0x3c02);
+  REQUIRE(alpha_half(1.0f + 1.5f / 1024.0f) == 0x3c02);
+  REQUIRE(alpha_half(1.0f + 2.5f / 1024.0f) == 0x3c02);
+  REQUIRE(alpha_half(2.0f - 0.4f / 1024.0f) == 0x4000);
+  REQUIRE(alpha_half(1.0e6f) == 0x7bff);
+}
+
+TEST_CASE("Gradient colors store every 8-bit value exactly", "[graphics]") {
+  for (unsigned int value = 1; value <= 0xff; ++value) {
+    unsigned int exponent = 0;
+    while (value >> (exponent + 1))
+      ++exponent;
+    uint64_t expected = ((exponent + 15) << 10) | ((value << (10 - exponent)) & 0x3ff);
+    INFO("value " << value);
+    REQUIRE((Color(0xff000000 | (value << 16)).toABGR16F() & 0xffff) == expected);
+  }
 }
 
 TEST_CASE("Color arithmetic operations work correctly", "[graphics]") {

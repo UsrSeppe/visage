@@ -25,6 +25,10 @@
 #include "visage_utils/time_utils.h"
 
 namespace visage {
+  EventManager& EventManager::instance() {
+    static EventManager instance;
+    return instance;
+  }
 
   EventTimer::~EventTimer() {
     if (isRunning())
@@ -50,7 +54,7 @@ namespace visage {
     }
   }
 
-  inline bool EventTimer::checkTimer(long long current_time) {
+  bool EventTimer::checkTimer(long long current_time) {
     VISAGE_ASSERT(isRunning());
 
     if (current_time - last_run_time_ >= ms_) {
@@ -68,8 +72,10 @@ namespace visage {
 
   void EventManager::removeTimer(const EventTimer* timer) {
     auto it = std::find(timers_.begin(), timers_.end(), timer);
-    if (it != timers_.end())
+    if (it != timers_.end()) {
       timers_.erase(it);
+      timers_removed_++;
+    }
   }
 
   void EventManager::addCallback(std::function<void()> callback) {
@@ -86,8 +92,12 @@ namespace visage {
       callbacks.swap(callbacks_);
     }
 
-    for (auto timer : timers)
-      timer->checkTimer(current_time);
+    long long timers_removed = timers_removed_;
+    for (auto timer : timers) {
+      if (timers_removed == timers_removed_ ||
+          std::find(timers_.begin(), timers_.end(), timer) != timers_.end())
+        timer->checkTimer(current_time);
+    }
 
     for (auto& callback : callbacks)
       callback();

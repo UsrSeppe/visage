@@ -28,8 +28,12 @@
 #include <cstring>
 #include <iosfwd>
 #include <string>
+#include <type_traits>
 
 namespace visage {
+  template<typename T>
+  using EnableIfArgb = std::enable_if_t<std::is_convertible_v<T, unsigned int> && !std::is_floating_point_v<T>>;
+
   class Color {
   public:
     enum {
@@ -43,7 +47,7 @@ namespace visage {
     static constexpr float kFloatScale = 1.0f / 0xff;
     static constexpr float kFloatScale16 = 1.0f / 0xffff;
     static constexpr float kHueRange = 360.0f;
-    static constexpr float kGradientNormalization = 64.0f;
+    static constexpr float kGradientNormalization = kFloatScale;
 
     static int compare(const Color& a, const Color& b) {
       for (int i = 0; i < kNumChannels; ++i) {
@@ -131,6 +135,9 @@ namespace visage {
         return 0;
 
       std::string hex = color_string[0] == '#' ? color_string.substr(1) : color_string;
+      if (hex.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
+        return {};
+
       if (hex.size() == 3)
         hex = std::string("ff") + hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
       else if (hex.size() == 4)
@@ -139,12 +146,7 @@ namespace visage {
         hex = "ff" + hex;
       else if (hex.size() != 8)
         return {};
-      try {
-        return fromARGB(std::stoul(hex, nullptr, 16));
-      }
-      catch (...) {
-        return {};
-      }
+      return fromARGB(std::stoul(hex, nullptr, 16));
     }
 
     Color() = default;
@@ -157,8 +159,9 @@ namespace visage {
     }
     Color(const Color&) = default;
 
-    Color(unsigned int argb, float hdr = 1.0f) noexcept {
-      loadARGB(argb);
+    template<typename T, typename = EnableIfArgb<T>>
+    Color(T argb, float hdr = 1.0f) noexcept {
+      loadARGB(static_cast<unsigned int>(argb));
       hdr_ = hdr;
     }
 
@@ -297,8 +300,10 @@ namespace visage {
     unsigned int hexBlue() const { return floatToHex(values_[kBlue]); }
 
     Color& operator=(const Color&) = default;
-    Color& operator=(unsigned int argb) {
-      loadARGB(argb);
+    template<typename T, typename = EnableIfArgb<T>>
+    Color& operator=(T argb) {
+      loadARGB(static_cast<unsigned int>(argb));
+      hdr_ = 1.0f;
       return *this;
     }
     Color operator-(const Color& other) const {
@@ -363,7 +368,17 @@ namespace visage {
       return std::round(std::max(0.0f, std::min(1.0f, value)) * 0xffff);
     }
 
+    static uint32_t roundedShift(uint32_t value, int shift) {
+      uint32_t result = value >> shift;
+      uint32_t remainder = value & ((1u << shift) - 1);
+      uint32_t halfway = 1u << (shift - 1);
+      if (remainder > halfway || (remainder == halfway && (result & 1)))
+        ++result;
+      return result;
+    }
+
     static uint64_t floatToHalf(float value) {
+      static constexpr uint32_t kMaxHalf = 0x7BFF;
       uint32_t f;
       std::memcpy(&f, &value, sizeof(f));
       uint32_t sign = (f >> 16) & 0x8000;  // Sign bit
@@ -378,14 +393,14 @@ namespace visage {
 
       if (exponent > 112) {  // Normalized case
         exponent -= 112;  // Adjust bias from 127 (float) to 15 (half-float)
-        if (exponent > 30)  // Overflow (set to Infinity)
-          return sign | 0x7C00;
-        return sign | (exponent << 10) | (mantissa >> 13);
+        if (exponent > 30)
+          return sign | kMaxHalf;
+        return sign | std::min(kMaxHalf, (exponent << 10) + roundedShift(mantissa, 13));
       }
 
-      if (exponent > 103) {  // Subnormal case
+      if (exponent > 102) {  // Subnormal case
         mantissa |= 0x00800000;  // Add implicit leading 1 bit
-        return sign | ((mantissa >> (113 - exponent)) & 0x3FF);
+        return sign | roundedShift(mantissa, 126 - exponent);
       }
 
       return sign;  // Underflow to zero
