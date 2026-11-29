@@ -182,9 +182,17 @@ namespace visage {
     swap_chain_supported_ = bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN;
 
     {
+      // CrossZone: record what bgfx actually created, plus the native window /
+      // display it was handed. bgfx silently falls back to another backend when
+      // the requested one fails, and the OpenGL fallback has no context in a
+      // plugin view (it SEGVs inside rendererUpdateUniforms on the first
+      // submit) — so this line distinguishes "Vulkan failed at runtime" from
+      // "the host passed a null window/display".
       FILE* f = std::fopen("/tmp/crosszone-renderer.log", "a");
       if (f) {
-        std::fprintf(f, "created type: %d (Vulkan=9, OpenGL=8)\n", (int) bgfx::getRendererType());
+        std::fprintf(f, "created type: %d (Vulkan=9, OpenGL=8) nwh=%p ndt=%p\n",
+                     (int) bgfx::getRendererType(), bgfx_init.platformData.nwh,
+                     bgfx_init.platformData.ndt);
         std::fclose(f);
       }
     }
