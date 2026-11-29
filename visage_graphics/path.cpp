@@ -920,6 +920,19 @@ namespace visage {
   int PathAtlas::updatePaths(int submit_pass) {
     checkInit();
 
+    // Without a live atlas framebuffer the rasterisation pass would be submitted
+    // with no render target, i.e. draw its triangle fans straight into the
+    // backbuffer (the fan-of-spokes leak). Skip it and leave the paths dirty so
+    // the next frame retries once the texture is allocatable.
+    if (frame_buffer_ == nullptr || !gpu::isValid(frame_buffer_->handle)) {
+      if (!reported_missing_atlas_) {
+        reported_missing_atlas_ = true;
+        VISAGE_LOG("PathAtlas: no framebuffer (%dx%d), skipping path rasterisation",
+                   atlas_map_.width(), atlas_map_.height());
+      }
+      return submit_pass;
+    }
+
     bool gpu = activeBinning() == Binning::Gpu;
     int raster_pass = gpu ? submit_pass + 1 : submit_pass;
     if (!beginUpdate(raster_pass))
@@ -963,10 +976,34 @@ namespace visage {
       frame_buffer_ = std::make_unique<PathAtlasTexture>();
 
     if (!gpu::isValid(frame_buffer_->handle) && atlas_map_.width() && atlas_map_.height()) {
-      frame_buffer_->handle = gpu::createFrameBuffer(atlas_map_.width(), atlas_map_.height(),
-                                                     gpu::TextureFormat::R8, kFlags);
-      width_ = atlas_map_.width();
-      height_ = atlas_map_.height();
+      // The atlas is a render target, and drivers refuse allocations above their
+      // limit (or when memory is tight), leaving an invalid handle. Retry with
+      // progressively smaller packs until one is allocatable.
+      const auto* caps = gpu::getCaps();
+      const int max_side = caps && caps->max_texture_size > 0 ? caps->max_texture_size : 16384;
+      int atlas_width = std::min(atlas_map_.width(), max_side);
+      int atlas_height = std::min(atlas_map_.height(), max_side);
+      for (int attempt = 0; attempt < 8; ++attempt) {
+        frame_buffer_->handle = gpu::createFrameBuffer(atlas_width, atlas_height,
+                                                       gpu::TextureFormat::R8, kFlags);
+        if (gpu::isValid(frame_buffer_->handle) || (atlas_width <= 256 && atlas_height <= 256))
+          break;
+
+        atlas_width = std::max(256, atlas_width / 2);
+        atlas_height = std::max(256, atlas_height / 2);
+        atlas_map_.pack(atlas_width, atlas_height, std::min(atlas_width, atlas_height));
+        atlas_width = atlas_map_.width();
+        atlas_height = atlas_map_.height();
+        for (auto& path : paths_) {
+          const PackedRect& rect = atlas_map_.rectForId(path.get());
+          path->x = rect.x;
+          path->y = rect.y;
+          path->w = rect.w;
+          path->h = rect.h;
+        }
+      }
+      width_ = atlas_width;
+      height_ = atlas_height;
       needs_full_clear_ = true;
       // A fresh texture is blank, so every path (including retained ones that were
       // already uploaded) must be rasterised again.
@@ -977,7 +1014,11 @@ namespace visage {
 
   void PathAtlas::resize() {
     static constexpr float kShrinkFactor = 0.5f;
-    atlas_map_.pack(width_, height_);
+    // Cap the atlas side so the render target stays allocatable; a refused
+    // framebuffer used to draw the rasterisation fans to the screen.
+    const auto* caps = gpu::getCaps();
+    const int max_side = caps && caps->max_texture_size > 0 ? std::min(caps->max_texture_size, 8192) : 8192;
+    atlas_map_.pack(std::max(width_, 1), std::max(height_, 1), max_side);
     if (atlas_map_.width() > width_ || atlas_map_.height() > height_ ||
         atlas_map_.width() < width_ * kShrinkFactor || atlas_map_.height() < height_ * kShrinkFactor)
       frame_buffer_.reset();

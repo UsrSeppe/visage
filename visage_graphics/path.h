@@ -820,6 +820,7 @@ namespace visage {
     bool needs_packing_ = false;
     bool needs_full_clear_ = false;
     std::shared_ptr<PathAtlas*> reference_;
+    bool reported_missing_atlas_ = false;
 
     VISAGE_LEAK_CHECKER(PathAtlas)
   };

@@ -195,12 +195,12 @@ namespace visage {
     void setDpiScale(float scale) { dpi_scale_ = scale; }
     float dpiScale() const { return dpi_scale_; }
 
-    /** Drawable pixels per host point (the display's backing scale). On
-     *  platforms where native sizes are already physical pixels this is 1;
-     *  on macOS it is the screen's backingScaleFactor while dpiScale() also
-     *  carries the embedder's UI zoom. */
-    void setLayerScale(float scale) { layer_scale_ = scale; }
-    float layerScale() const { return layer_scale_; }
+    /** Drawable px per POINT (the display's backing scale). Different from
+     *  `dpiScale()` (native px per LOGICAL unit): on a mac plugin embed the
+     *  host sizes the view in points while the drawable is backing-scaled, so
+     *  the embedder must map its logical dpi across this scale. Defaults to 1
+     *  (native units are already points = px on X11/Windows). */
+    virtual float layerScale() const { return 1.0f; }
 
     IPoint convertToNative(const Point& logical_point) const {
       return { static_cast<int>(std::round(logical_point.x * dpi_scale_)),
@@ -273,7 +273,6 @@ namespace visage {
     std::function<void(double)> draw_callback_ = nullptr;
     std::function<void(const FrameDecoration&)> frame_decoration_callback_ = nullptr;
     float dpi_scale_ = 1.0f;
-    float layer_scale_ = 1.0f;
     bool visible_ = true;
     bool mouse_relative_mode_ = false;
     bool external_draw_driver_ = false;

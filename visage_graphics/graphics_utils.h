@@ -123,7 +123,11 @@ namespace visage {
       lookup_.erase(id);
     }
 
-    void pack(int start_width = kDefaultWidth, int start_height = kDefaultWidth) {
+    /** Pack the rects. A non-zero `max_dimension` caps the atlas side so the
+     *  atlas texture stays allocatable (a 16k x 16k render target is 512 MB at
+     *  R16F and drivers refuse it). */
+    void pack(int start_width = kDefaultWidth, int start_height = kDefaultWidth,
+              int max_dimension = 0) {
       checkRemovedRects();
       if (packed_rects_.size() == 1) {
         width_ = std::max(1, packed_rects_[0].w + packer_.padding());
@@ -132,7 +136,9 @@ namespace visage {
           VISAGE_ASSERT(false);
       }
       else if (!packed_rects_.empty()) {
-        int max_dimension = maxTextureDimension();
+        int dimension_cap = maxTextureDimension();
+        if (max_dimension > 0)
+          dimension_cap = std::min(dimension_cap, std::max(64, max_dimension));
         int widest = 0;
         int tallest = 0;
         for (const PackedRect& rect : packed_rects_) {
@@ -143,20 +149,20 @@ namespace visage {
         width_ = fixed_width_;
         if (!fixed_width_) {
           width_ = std::max(kDefaultWidth, start_width);
-          while (width_ < widest && width_ < max_dimension)
+          while (width_ < widest && width_ < dimension_cap)
             width_ *= 2;
-          width_ = std::min(max_dimension, width_);
+          width_ = std::min(dimension_cap, width_);
         }
         height_ = std::max(kDefaultWidth, start_height);
-        while (height_ < tallest && height_ < max_dimension)
+        while (height_ < tallest && height_ < dimension_cap)
           height_ *= 2;
-        height_ = std::min(max_dimension, height_);
+        height_ = std::min(dimension_cap, height_);
 
         while (!packer_.pack(packed_rects_, width_, height_)) {
-          if (!fixed_width_ && width_ <= height_ && width_ < max_dimension)
-            width_ = std::min(max_dimension, width_ * 2);
-          else if (height_ < max_dimension)
-            height_ = std::min(max_dimension, height_ * 2);
+          if (!fixed_width_ && width_ <= height_ && width_ < dimension_cap)
+            width_ = std::min(dimension_cap, width_ * 2);
+          else if (height_ < dimension_cap)
+            height_ = std::min(dimension_cap, height_ * 2);
           else {
             VISAGE_ASSERT(false);
             return;

@@ -123,6 +123,16 @@ namespace visage {
     bool frameQueueReady() const { return frame_waiter_ == nullptr || frame_waiter_(0); }
     bool isPopup() const { return decoration_ == Decoration::Popup; }
 
+    /** Drawable px per POINT (the display's backing scale). Distinct from
+     *  `dpiScale()`, which is native px per LOGICAL unit: a plugin window
+     *  embeds with backing 1 (the project pins the UI to 1 px/point) while the
+     *  wrapper uses `dpiScale()` as the UI zoom for the editor/canvas mapping.
+     *  The view frame, drawable size and mouse coords must use this scale, or
+     *  `setNativeWindowSize(base * zoom)` divides the view back to `base`
+     *  points and a 125 % window grows around an unchanged plugin (black
+     *  bands). */
+    float layerScale() const override { return layer_scale_; }
+
   private:
     static bool running_event_loop_;
     NSWindow* window_handle_ = nullptr;
@@ -133,6 +143,7 @@ namespace visage {
     NSRect last_content_rect_ {};
     Decoration decoration_ = Decoration::Native;
     std::function<bool(int)> frame_waiter_;
+    float layer_scale_ = 1.0f;
   };
 }
 
